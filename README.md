@@ -218,7 +218,9 @@ src/airquality/backtest.py  walk-forward, baseline, dan metrik galat
 src/airquality/uncertainty.py  interval kuantil dan klasifikasi ambang bahaya
 src/airquality/conformal.py    kalibrasi cakupan interval (CQR)
 tests/                      uji unit, termasuk uji anti-kebocoran data
-notebooks/                  notebook audit dan eksplorasi
-docs/                       hasil ekspor HTML untuk hosting
+notebooks/                  01_audit_eda.ipynb, 02_hasil_model.ipynb
+tools/                      pembangun notebook
+docs/                       01_audit_eda.html, 02_hasil_model.html
 data/raw/                   hasil unduhan, tidak di-commit
+data/processed/             hasil backtest, di-commit agar notebook dapat dijalankan ulang
 ```
