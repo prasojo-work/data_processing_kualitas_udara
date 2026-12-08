@@ -1,0 +1,75 @@
+# Prakiraan PM2.5 Per Jam di Tujuh Kota Indonesia
+
+Panel data kualitas udara dan cuaca per jam untuk tujuh kota besar di Indonesia,
+disiapkan sebagai dasar studi prakiraan konsentrasi PM2.5.
+
+## Pertanyaan penelitian
+
+Apakah satu model global lintas kota mengalahkan tujuh model terpisah ketika
+memperkirakan PM2.5 beberapa jam ke depan? Dan seberapa jauh horizon prakiraan
+bisa diperpanjang sebelum model tidak lagi lebih baik daripada baseline naif?
+
+## Sumber data
+
+| Sumber | Endpoint | Isi |
+| --- | --- | --- |
+| Open-Meteo Air Quality | `air-quality-api.open-meteo.com` | PM2.5, PM10, NO2, CO, O3, SO2, US AQI |
+| Open-Meteo Archive | `archive-api.open-meteo.com` | suhu, kelembapan, presipitasi, kecepatan & arah angin, boundary layer height, tekanan |
+
+Keduanya gratis dan tidak memerlukan API key. Data diunduh ulang lewat skrip,
+tidak disimpan di dalam repo.
+
+## Peringatan penting: ini bukan pengukuran stasiun darat
+
+Nilai PM2.5 berasal dari **reanalisis CAMS (Copernicus Atmosphere Monitoring
+Service)**, yaitu keluaran model atmosfer global, bukan pembacaan sensor di
+permukaan. Konsekuensinya, project ini pada dasarnya memprakirakan sebuah model
+dengan model.
+
+Keputusan ini diambil karena data ISPU resmi DKI Jakarta dan dataset Satu Data
+Jakarta berstatus terbatas dan tidak dapat diakses publik saat project dimulai.
+Batasan ini dicatat terbuka agar pembaca dapat menilai hasilnya dengan tepat,
+bukan disembunyikan.
+
+## Cakupan
+
+- Tujuh kota: Jakarta, Bandung, Surabaya, Medan, Semarang, Makassar, Palangka Raya
+- Granularitas per jam, mulai 1 Oktober 2022 sampai 1 Desember 2026
+- 255.864 baris gabungan
+
+## Temuan audit data
+
+Hasil `uv run python -m airquality.audit` dan pemeriksaan lanjutan:
+
+- Tidak ada duplikat `(city, time)` dan `pm2_5` terisi penuh di seluruh baris.
+- `boundary_layer_height` kosong pada 4.368 jam per kota, persis pada
+  2024-01-01 07:00 sampai 2024-07-01 06:00. Celah ini identik di ketujuh kota,
+  sehingga berasal dari arsip ERA5, bukan dari proses pengunduhan. Kolom ini
+  perlu diimputasi atau dibuang, dan keputusannya harus dicatat.
+- Palangka Raya memiliki ekor distribusi ekstrem: median 9,4 tetapi maksimum
+  3.255,9 µg/m³. Nilai ekstrem terkumpul pada musim kebakaran lahan gambut
+  (September–Oktober 2023 dan Juli–November 2026), jadi ini sinyal nyata, bukan
+  galat. Konsekuensinya target bersifat sangat berekor berat: metrik berbasis
+  kuadrat akan dikuasai segelintir jam, sehingga transformasi log atau quantile
+  loss perlu dipertimbangkan sejak awal.
+- Median PM2.5 per kota: Jakarta 61,7 · Bandung 48,2 · Surabaya 31,7 ·
+  Semarang 27,8 · Medan 27,2 · Makassar 15,0 · Palangka Raya 9,4.
+
+## Cara menjalankan
+
+```bash
+uv sync
+uv run python -m airquality.fetch   # unduh data ke data/raw/
+uv run python -m airquality.audit   # ringkasan kualitas data
+uv run pytest
+```
+
+## Struktur
+
+```
+src/airquality/config.py   daftar kota, rentang tanggal, variabel
+src/airquality/fetch.py    pengunduh Open-Meteo
+src/airquality/audit.py    ringkasan kelengkapan dan duplikat
+tests/                     uji unit untuk logika pengunduhan
+data/raw/                  hasil unduhan, tidak di-commit
+```
