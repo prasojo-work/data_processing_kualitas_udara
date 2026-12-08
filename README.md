@@ -108,6 +108,25 @@ keduanya memang bukan pembanding yang berbeda. Selisih global versus lokal juga
 tipis (4,150 versus 4,112), jauh lebih kecil daripada dampak penanganan ekor
 distribusi.
 
+### Transformasi log tidak menyelesaikan masalah
+
+Dugaan awal bahwa `log1p` pada target akan memperbaiki keadaan ternyata salah.
+Pada horizon 1 jam, MAE agregat justru naik dari 8,747 menjadi 9,018. Di enam
+kota normal perubahannya nyaris tidak terasa (dalam rentang 0,1), sedangkan di
+Palangka Raya hasilnya memburuk dari 36,56 menjadi 38,28.
+
+Sebabnya bukan penalaan, melainkan batas struktural model pohon. Pada fold
+ketiga, nilai maksimum data latih Palangka Raya hanya 568 sementara data uji
+mencapai 3.256, dan ada 551 jam uji yang melampaui maksimum latih. Model pohon
+tidak dapat menghasilkan nilai di luar rentang yang pernah dilihatnya, sehingga
+ia berhenti di sekitar 568 sementara persistence dengan mudah ikut naik karena
+membawa nilai terakhir. Transformasi log tidak mengubah batas itu.
+
+Kesimpulannya: pada kota dengan lonjakan di luar riwayat latihan, persistence
+bukan baseline yang lemah melainkan pembanding yang secara struktural sulit
+dikalahkan oleh model pohon. Perbaikan yang masuk akal adalah memodelkan selisih
+terhadap nilai terakhir, bukan levelnya.
+
 ## Struktur
 
 ```

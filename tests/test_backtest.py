@@ -3,7 +3,10 @@ import pandas as pd
 import pytest
 
 from airquality.backtest import (
+    DEFAULT_SPECS,
     error_metrics,
+    forward,
+    inverse,
     seasonal_naive_prediction,
     walk_forward_folds,
 )
@@ -78,3 +81,23 @@ def test_error_metrics_match_manual_computation():
 def test_error_metrics_return_nan_mase_when_scale_is_unusable():
     _, _, mase = error_metrics(np.array([1.0]), np.array([1.0]), scale=0.0)
     assert np.isnan(mase)
+
+
+def test_log_transform_roundtrips_non_negative_values():
+    values = np.array([0.0, 1.0, 50.0, 3255.9])
+    restored = inverse(forward(values, "log1p"), "log1p")
+
+    np.testing.assert_allclose(restored, values, rtol=1e-9)
+
+
+def test_identity_transform_leaves_values_unchanged():
+    values = np.array([0.0, 2.5, 17.0])
+
+    np.testing.assert_array_equal(forward(values, "none"), values)
+    np.testing.assert_array_equal(inverse(values, "none"), values)
+
+
+def test_default_spec_names_are_unique():
+    names = [spec.name for spec in DEFAULT_SPECS]
+
+    assert len(names) == len(set(names))

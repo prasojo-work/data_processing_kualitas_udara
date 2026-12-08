@@ -1,11 +1,15 @@
-"""Backtest walk-forward: baseline naif versus model global dan per kota.
+"""Backtest walk-forward: baseline naif versus beberapa varian model.
 
 Prinsip yang dipegang: setiap fold hanya melatih model pada data yang berakhir
 sebelum awal periode uji. Tidak ada pengacakan, tidak ada pencampuran waktu.
+
+Varian model dinyatakan sebagai `ModelSpec`, sehingga perbandingan transformasi
+target dan fungsi loss tidak perlu menduplikasi kode pelatihan.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +40,40 @@ HGB_PARAMS = {
     "random_state": 0,
 }
 
-MODELS = ("persistence", "seasonal_naive", "hgb_global", "hgb_local")
+
+@dataclass(frozen=True)
+class ModelSpec:
+    """Satu varian model yang diadu pada backtest."""
+
+    name: str
+    kind: str
+    scope: str = "none"
+    transform: str = "none"
+    loss: str = "squared_error"
+
+
+DEFAULT_SPECS = (
+    ModelSpec(name="persistence", kind="persistence"),
+    ModelSpec(name="seasonal_naive", kind="seasonal"),
+    ModelSpec(name="hgb_local", kind="hgb", scope="local"),
+    ModelSpec(name="hgb_global", kind="hgb", scope="global"),
+    ModelSpec(name="hgb_local_log", kind="hgb", scope="local", transform="log1p"),
+    ModelSpec(name="hgb_global_log", kind="hgb", scope="global", transform="log1p"),
+)
+
+
+def forward(values, transform: str) -> np.ndarray:
+    array = np.asarray(values, dtype=float)
+    if transform == "log1p":
+        return np.log1p(np.clip(array, 0, None))
+    return array
+
+
+def inverse(values, transform: str) -> np.ndarray:
+    array = np.asarray(values, dtype=float)
+    if transform == "log1p":
+        return np.expm1(array)
+    return array
 
 
 def seasonal_naive_prediction(
@@ -45,8 +82,8 @@ def seasonal_naive_prediction(
     """Naif musiman: nilai terakhir pada jam yang sama, diambil sebelum waktu asal.
 
     Untuk target `t + horizon`, jarak mundurnya `(period - horizon % period) % period`
-    sehingga selalu jatuh pada atau sebelum `t`. Horizon 24 dan 72 jam memakai
-    nilai pada `t` itu sendiri, yang sudah teramati.
+    sehingga selalu jatuh pada atau sebelum `t`. Horizon kelipatan 24 karena itu
+    identik dengan persistence, dan itu konsekuensi definisi, bukan kekeliruan.
     """
     lag = (period - horizon % period) % period
     if lag == 0:
@@ -93,30 +130,59 @@ def _design(frame: pd.DataFrame, columns: list[str], city_columns: list[str]) ->
     return pd.concat([base, dummies.reset_index(drop=True)], axis=1)
 
 
+def _fit_one(
+    train: pd.DataFrame, features: pd.DataFrame, spec: ModelSpec
+) -> HistGradientBoostingRegressor:
+    model = HistGradientBoostingRegressor(**HGB_PARAMS, loss=spec.loss)
+    model.fit(features, forward(train["y"], spec.transform))
+    return model
+
+
 def fit_predict_global(
-    train: pd.DataFrame, test: pd.DataFrame, columns: list[str], city_columns: list[str]
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    columns: list[str],
+    city_columns: list[str],
+    spec: ModelSpec,
 ) -> np.ndarray:
-    model = HistGradientBoostingRegressor(**HGB_PARAMS)
-    model.fit(_design(train, columns, city_columns), train["y"])
-    return model.predict(_design(test, columns, city_columns))
+    model = _fit_one(train, _design(train, columns, city_columns), spec)
+    raw = model.predict(_design(test, columns, city_columns))
+    return inverse(raw, spec.transform)
 
 
 def fit_predict_local(
-    train: pd.DataFrame, test: pd.DataFrame, columns: list[str]
+    train: pd.DataFrame, test: pd.DataFrame, columns: list[str], spec: ModelSpec
 ) -> np.ndarray:
     output = np.full(len(test), np.nan)
     for city, train_group in train.groupby("city"):
         mask = (test["city"] == city).to_numpy()
         if not mask.any():
             continue
-        model = HistGradientBoostingRegressor(**HGB_PARAMS)
-        model.fit(train_group[columns], train_group["y"])
-        output[mask] = model.predict(test.loc[mask, columns])
+        model = _fit_one(train_group, train_group[columns], spec)
+        output[mask] = inverse(model.predict(test.loc[mask, columns]), spec.transform)
     return output
 
 
+def _predict(
+    spec: ModelSpec,
+    train: pd.DataFrame,
+    test: pd.DataFrame,
+    columns: list[str],
+    city_columns: list[str],
+) -> np.ndarray:
+    if spec.kind == "persistence":
+        return test[f"{TARGET}_now"].to_numpy(dtype=float)
+    if spec.kind == "seasonal":
+        return test["seasonal"].to_numpy(dtype=float)
+    if spec.scope == "global":
+        return fit_predict_global(train, test, columns, city_columns, spec)
+    return fit_predict_local(train, test, columns, spec)
+
+
 def run(
-    horizons: tuple[int, ...] = HORIZONS, n_folds: int = N_FOLDS
+    horizons: tuple[int, ...] = HORIZONS,
+    n_folds: int = N_FOLDS,
+    specs: tuple[ModelSpec, ...] = DEFAULT_SPECS,
 ) -> pd.DataFrame:
     featured = add_lags(add_calendar(load_panel()))
     columns = feature_columns(featured)
@@ -129,8 +195,9 @@ def run(
         supervised["seasonal"] = seasonal_naive_prediction(supervised, horizon)
         supervised = supervised.dropna(subset=["seasonal"]).reset_index(drop=True)
 
-        folds = walk_forward_folds(supervised["origin_time"], n_folds)
-        for fold_index, (test_start, test_end) in enumerate(folds, start=1):
+        for fold_index, (test_start, test_end) in enumerate(
+            walk_forward_folds(supervised["origin_time"], n_folds), start=1
+        ):
             train = supervised[supervised["origin_time"] < test_start]
             test = supervised[
                 (supervised["origin_time"] >= test_start)
@@ -145,14 +212,8 @@ def run(
                 .mean()
             )
 
-            predictions = {
-                "persistence": test[f"{TARGET}_now"].to_numpy(dtype=float),
-                "seasonal_naive": test["seasonal"].to_numpy(dtype=float),
-                "hgb_global": fit_predict_global(train, test, columns, city_columns),
-                "hgb_local": fit_predict_local(train, test, columns),
-            }
-
-            for model_name, raw in predictions.items():
+            for spec in specs:
+                raw = _predict(spec, train, test, columns, city_columns)
                 scored = test[["city", "y"]].assign(
                     prediction=np.clip(np.asarray(raw, dtype=float), 0, None)
                 )
@@ -167,7 +228,7 @@ def run(
                             "horizon": horizon,
                             "fold": fold_index,
                             "test_start": test_start,
-                            "model": model_name,
+                            "model": spec.name,
                             "city": city,
                             "n": len(group),
                             "mae": mae,
@@ -180,10 +241,11 @@ def run(
     return pd.DataFrame(records)
 
 
-def compare(results: pd.DataFrame) -> pd.DataFrame:
+def compare(results: pd.DataFrame, horizon: int | None = None) -> pd.DataFrame:
     """Rata-rata metrik per horizon dan model, diurutkan dari MASE terbaik."""
+    subset = results if horizon is None else results[results["horizon"] == horizon]
     summary = (
-        results.groupby(["horizon", "model"])[["mae", "rmse", "mase"]]
+        subset.groupby(["horizon", "model"])[["mae", "rmse", "mase"]]
         .mean()
         .round(3)
         .reset_index()
