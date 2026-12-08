@@ -182,6 +182,30 @@ implementasi awal mengembalikan 0,0 sehingga ikut merata-ratakan Palangka Raya
 menjadi recall 0,326. Setelah diperbaiki menjadi NaN, recall kota itu menjadi
 0,977 — dan pada musim kebakaran memang presisinya 0,983.
 
+## Kalibrasi conformal
+
+`uv run python -m airquality.conformal` menerapkan Conformalized Quantile
+Regression. Dalam setiap fold, data latih dibelah menurut waktu: 80% awal untuk
+melatih model kuantil, 20% akhir untuk menghitung margin, sehingga data
+kalibrasi tidak pernah dilihat model.
+
+| Horizon | Mentah | Global | Per kota | Naif | Nominal |
+| --- | --- | --- | --- | --- | --- |
+| 1 jam | 0,729 | 0,777 | 0,780 | 0,684 | 0,80 |
+| 24 jam | 0,745 | 0,797 | 0,796 | 0,722 | 0,80 |
+
+Biaya pelebarannya sederhana: lebar interval naik dari 10,86 ke 11,51 pada
+horizon 1 jam, dan dari 35,09 ke 37,47 pada 24 jam, yaitu sekitar 6 sampai 7%.
+Pada horizon 24 jam cakupan praktis mencapai nominal.
+
+Namun kalibrasi per kota punya satu kegagalan yang perlu dicatat. Untuk
+Palangka Raya hasilnya 0,729, lebih buruk daripada kalibrasi global yang
+mencapai 0,809. Sebabnya, jendela kalibrasi kota itu jatuh pada periode tenang
+sementara jendela ujinya memuat musim kebakaran, sehingga margin yang dihitung
+terlalu kecil. Asumsi pertukaran yang mendasari conformal memang tidak terpenuhi
+di sana. Karena keunggulan rata-ratanya tipis tetapi mode kegagalannya parah,
+kalibrasi global adalah pilihan yang lebih aman.
+
 ## Struktur
 
 ```
@@ -192,6 +216,7 @@ src/airquality/panel.py     pemuat panel dan kolom kalender
 src/airquality/features.py  fitur lag, rolling, kalender, cuaca
 src/airquality/backtest.py  walk-forward, baseline, dan metrik galat
 src/airquality/uncertainty.py  interval kuantil dan klasifikasi ambang bahaya
+src/airquality/conformal.py    kalibrasi cakupan interval (CQR)
 tests/                      uji unit, termasuk uji anti-kebocoran data
 notebooks/                  notebook audit dan eksplorasi
 docs/                       hasil ekspor HTML untuk hosting
