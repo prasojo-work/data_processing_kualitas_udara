@@ -83,6 +83,31 @@ tidak berubah sedikit pun (`tests/test_features.py`).
 akan membuang 12,4% baris; tanpa kolom itu sisa baris tak terpakai hanya 0,46%.
 Memasukkannya kembali harus melalui imputasi yang dampaknya diukur.
 
+## Hasil backtest awal
+
+`uv run python -m airquality.backtest` menjalankan tiga fold expanding window
+pada tiga horizon, membandingkan persistence, naif musiman, satu model global,
+dan tujuh model lokal. MAE pada horizon 1 jam:
+
+| Model | Semua kota | Tanpa Palangka Raya |
+| --- | --- | --- |
+| persistence | **7,375** | 5,786 |
+| hgb_local | 8,747 | **4,112** |
+| hgb_global | 9,187 | 4,150 |
+| seasonal_naive | 17,280 | 13,994 |
+
+Kesimpulannya berubah total hanya karena satu kota. Secara agregat persistence
+menang, tetapi per kota model ML menang di enam dari tujuh kota. Palangka Raya
+sendirian membalik urutan: 1,76% jamnya di atas 500 ug/m3 dan 0,71% di atas
+1.000 ug/m3, sementara mediannya 9,4. Galat kuadrat di kota itu cukup besar
+untuk menenggelamkan keunggulan di enam kota lain.
+
+Catatan lain: naif musiman dengan jarak mundur `(24 - h mod 24) mod 24` otomatis
+identik dengan persistence pada horizon kelipatan 24, jadi pada h = 24 dan 72
+keduanya memang bukan pembanding yang berbeda. Selisih global versus lokal juga
+tipis (4,150 versus 4,112), jauh lebih kecil daripada dampak penanganan ekor
+distribusi.
+
 ## Struktur
 
 ```
@@ -91,6 +116,7 @@ src/airquality/fetch.py     pengunduh Open-Meteo
 src/airquality/audit.py     ringkasan kelengkapan dan duplikat
 src/airquality/panel.py     pemuat panel dan kolom kalender
 src/airquality/features.py  fitur lag, rolling, kalender, cuaca
+src/airquality/backtest.py  walk-forward, baseline, dan metrik galat
 tests/                      uji unit, termasuk uji anti-kebocoran data
 notebooks/                  notebook audit dan eksplorasi
 docs/                       hasil ekspor HTML untuk hosting
