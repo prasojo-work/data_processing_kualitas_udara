@@ -152,6 +152,36 @@ Pertanyaan penelitian juga akhirnya terjawab: `hgb_global_delta` menang atas
 terpisah, tetapi baru terlihat setelah target dimodelkan sebagai selisih. Pada
 model level, keduanya hampir seri dan sama-sama kalah dari persistence.
 
+## Interval prediksi dan klasifikasi
+
+`uv run python -m airquality.uncertainty` membentuk interval dari regresi
+kuantil 10% dan 90% pada target selisih, lalu membandingkannya dengan interval
+naif (persistence ditambah kuantil selisih data latih). Cakupan nominalnya 80%.
+
+| Horizon | Cakupan model | Cakupan naif | Lebar model | Lebar naif |
+| --- | --- | --- | --- | --- |
+| 1 jam | 0,751 | 0,702 | 11,19 | 10,70 |
+| 24 jam | 0,755 | 0,733 | 35,61 | 32,83 |
+
+Cakupan model belum mencapai nominal 80%, tetapi jauh lebih stabil antar kota:
+0,709 sampai 0,794, sedangkan interval naif berkisar 0,475 (Jakarta) sampai
+0,890 (Semarang). Artinya interval naif sangat bagus di kota bersih dan gagal di
+kota tercemar, sementara model tidak terlalu bagus di mana pun. Perbaikan yang
+tepat adalah kalibrasi conformal pada data validasi, bukan menambah lebar
+interval secara sembarang.
+
+Untuk klasifikasi jam berbahaya dengan ambang 35 ug/m3, PR-AUC mencapai 0,981
+pada horizon 1 jam dan 0,810 pada 24 jam. Angka agregat perlu dibaca hati-hati:
+base rate-nya berkisar 0,090 (Makassar) sampai 0,859 (Jakarta), sehingga ambang
+35 praktis selalu terlampaui di Jakarta tetapi jarang di Makassar. Satu angka
+rata-rata tidak mewakili keduanya.
+
+Satu jebakan metodologis yang sempat masuk ke kode: pada fold uji tanpa satu pun
+kejadian berbahaya, presisi dan recall sebenarnya tidak terdefinisi, tetapi
+implementasi awal mengembalikan 0,0 sehingga ikut merata-ratakan Palangka Raya
+menjadi recall 0,326. Setelah diperbaiki menjadi NaN, recall kota itu menjadi
+0,977 — dan pada musim kebakaran memang presisinya 0,983.
+
 ## Struktur
 
 ```
@@ -161,6 +191,7 @@ src/airquality/audit.py     ringkasan kelengkapan dan duplikat
 src/airquality/panel.py     pemuat panel dan kolom kalender
 src/airquality/features.py  fitur lag, rolling, kalender, cuaca
 src/airquality/backtest.py  walk-forward, baseline, dan metrik galat
+src/airquality/uncertainty.py  interval kuantil dan klasifikasi ambang bahaya
 tests/                      uji unit, termasuk uji anti-kebocoran data
 notebooks/                  notebook audit dan eksplorasi
 docs/                       hasil ekspor HTML untuk hosting

@@ -147,7 +147,7 @@ def error_metrics(
     return mae, rmse, mase
 
 
-def _design(frame: pd.DataFrame, columns: list[str], city_columns: list[str]) -> pd.DataFrame:
+def design_matrix(frame: pd.DataFrame, columns: list[str], city_columns: list[str]) -> pd.DataFrame:
     dummies = pd.get_dummies(frame["city"], prefix="kota")
     dummies = dummies.reindex(columns=city_columns, fill_value=0).astype("float32")
     base = frame[columns].reset_index(drop=True).astype("float32")
@@ -169,8 +169,8 @@ def fit_predict_global(
     city_columns: list[str],
     spec: ModelSpec,
 ) -> np.ndarray:
-    model = _fit_one(train, _design(train, columns, city_columns), spec)
-    raw = model.predict(_design(test, columns, city_columns))
+    model = _fit_one(train, design_matrix(train, columns, city_columns), spec)
+    raw = model.predict(design_matrix(test, columns, city_columns))
     return add_back(raw, test, spec)
 
 
