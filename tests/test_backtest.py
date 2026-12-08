@@ -4,10 +4,13 @@ import pytest
 
 from airquality.backtest import (
     DEFAULT_SPECS,
+    ModelSpec,
+    add_back,
     error_metrics,
     forward,
     inverse,
     seasonal_naive_prediction,
+    training_target,
     walk_forward_folds,
 )
 from airquality.features import add_calendar, add_lags, build_supervised
@@ -101,3 +104,33 @@ def test_default_spec_names_are_unique():
     names = [spec.name for spec in DEFAULT_SPECS]
 
     assert len(names) == len(set(names))
+
+
+def test_training_target_returns_delta_for_delta_mode():
+    frame = pd.DataFrame({"y": [10.0, 12.0], "pm2_5_now": [8.0, 10.0]})
+    spec = ModelSpec(name="x", kind="hgb", scope="local", target_mode="delta")
+
+    np.testing.assert_array_equal(training_target(frame, spec), [2.0, 2.0])
+
+
+def test_training_target_returns_level_for_level_mode():
+    frame = pd.DataFrame({"y": [10.0, 12.0], "pm2_5_now": [8.0, 10.0]})
+    spec = ModelSpec(name="x", kind="hgb", scope="local")
+
+    np.testing.assert_array_equal(training_target(frame, spec), [10.0, 12.0])
+
+
+def test_add_back_returns_current_value_when_delta_is_zero():
+    test = pd.DataFrame({"y": [5.0, 6.0], "pm2_5_now": [11.0, 21.0]})
+    spec = ModelSpec(name="x", kind="hgb", scope="local", target_mode="delta")
+
+    np.testing.assert_array_equal(add_back(np.zeros(2), test, spec), [11.0, 21.0])
+
+
+def test_add_back_keeps_level_predictions_unchanged():
+    test = pd.DataFrame({"y": [5.0, 6.0], "pm2_5_now": [11.0, 21.0]})
+    spec = ModelSpec(name="x", kind="hgb", scope="local")
+
+    prediction = np.array([7.0, 8.0])
+
+    np.testing.assert_array_equal(add_back(prediction, test, spec), prediction)

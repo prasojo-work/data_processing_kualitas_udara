@@ -43,13 +43,19 @@ HGB_PARAMS = {
 
 @dataclass(frozen=True)
 class ModelSpec:
-    """Satu varian model yang diadu pada backtest."""
+    """Satu varian model yang diadu pada backtest.
+
+    `target_mode` menentukan apakah model belajar level target (`level`) atau
+    selisihnya terhadap nilai jam berjalan (`delta`). Mode delta membuat
+    persistence menjadi dasar prediksi, sehingga lonjakan tetap terbawa.
+    """
 
     name: str
     kind: str
     scope: str = "none"
     transform: str = "none"
     loss: str = "squared_error"
+    target_mode: str = "level"
 
 
 DEFAULT_SPECS = (
@@ -59,6 +65,8 @@ DEFAULT_SPECS = (
     ModelSpec(name="hgb_global", kind="hgb", scope="global"),
     ModelSpec(name="hgb_local_log", kind="hgb", scope="local", transform="log1p"),
     ModelSpec(name="hgb_global_log", kind="hgb", scope="global", transform="log1p"),
+    ModelSpec(name="hgb_local_delta", kind="hgb", scope="local", target_mode="delta"),
+    ModelSpec(name="hgb_global_delta", kind="hgb", scope="global", target_mode="delta"),
 )
 
 
@@ -74,6 +82,22 @@ def inverse(values, transform: str) -> np.ndarray:
     if transform == "log1p":
         return np.expm1(array)
     return array
+
+
+def training_target(frame: pd.DataFrame, spec: ModelSpec) -> np.ndarray:
+    """Nilai yang dilatih model: level target, atau selisihnya terhadap jam berjalan."""
+    values = frame["y"]
+    if spec.target_mode == "delta":
+        values = values - frame[f"{TARGET}_now"]
+    return forward(values, spec.transform)
+
+
+def add_back(values: np.ndarray, test: pd.DataFrame, spec: ModelSpec) -> np.ndarray:
+    """Kembalikan prediksi mentah model ke skala level target."""
+    restored = inverse(values, spec.transform)
+    if spec.target_mode == "delta":
+        restored = restored + test[f"{TARGET}_now"].to_numpy(dtype=float)
+    return restored
 
 
 def seasonal_naive_prediction(
@@ -134,7 +158,7 @@ def _fit_one(
     train: pd.DataFrame, features: pd.DataFrame, spec: ModelSpec
 ) -> HistGradientBoostingRegressor:
     model = HistGradientBoostingRegressor(**HGB_PARAMS, loss=spec.loss)
-    model.fit(features, forward(train["y"], spec.transform))
+    model.fit(features, training_target(train, spec))
     return model
 
 
@@ -147,7 +171,7 @@ def fit_predict_global(
 ) -> np.ndarray:
     model = _fit_one(train, _design(train, columns, city_columns), spec)
     raw = model.predict(_design(test, columns, city_columns))
-    return inverse(raw, spec.transform)
+    return add_back(raw, test, spec)
 
 
 def fit_predict_local(
@@ -159,8 +183,8 @@ def fit_predict_local(
         if not mask.any():
             continue
         model = _fit_one(train_group, train_group[columns], spec)
-        output[mask] = inverse(model.predict(test.loc[mask, columns]), spec.transform)
-    return output
+        output[mask] = model.predict(test.loc[mask, columns])
+    return add_back(output, test, spec)
 
 
 def _predict(

@@ -127,6 +127,31 @@ bukan baseline yang lemah melainkan pembanding yang secara struktural sulit
 dikalahkan oleh model pohon. Perbaikan yang masuk akal adalah memodelkan selisih
 terhadap nilai terakhir, bukan levelnya.
 
+### Memodelkan selisih memperbaiki semuanya
+
+Model dilatih pada `y[t+h] - y[t]`, lalu hasilnya ditambahkan kembali ke nilai
+terakhir. Dengan begitu persistence menjadi dasar prediksi, sehingga lonjakan
+tetap terbawa dan model hanya perlu belajar besarnya koreksi.
+
+MAE rata-rata seluruh kota:
+
+| Horizon | persistence | delta terbaik | Perbaikan |
+| --- | --- | --- | --- |
+| 1 jam | 7,375 | **5,646** | 23,4% |
+| 24 jam | 17,280 | **15,986** | 7,5% |
+| 72 jam | 20,327 | **17,960** | 11,6% |
+
+Pada horizon 1 jam, model delta mengalahkan persistence di **ketujuh kota**,
+termasuk Palangka Raya: 15,45 berbanding 16,91, setelah sebelumnya model level
+gagal telak di sana dengan 36,56. RMSE Palangka Raya turun dari 112,04 menjadi
+44,37, yang menunjukkan kegagalan ekstrapolasi memang sumber masalahnya.
+
+Pertanyaan penelitian juga akhirnya terjawab: `hgb_global_delta` menang atas
+`hgb_local_delta` pada ketiga horizon (5,646 vs 5,738 · 15,986 vs 16,557 ·
+17,960 vs 18,553). Jadi satu model global memang mengalahkan tujuh model
+terpisah, tetapi baru terlihat setelah target dimodelkan sebagai selisih. Pada
+model level, keduanya hampir seri dan sama-sama kalah dari persistence.
+
 ## Struktur
 
 ```
