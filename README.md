@@ -1,13 +1,44 @@
 # Prakiraan PM2.5 Per Jam di Tujuh Kota Indonesia
 
-Panel data kualitas udara dan cuaca per jam untuk tujuh kota besar di Indonesia,
-disiapkan sebagai dasar studi prakiraan konsentrasi PM2.5.
+Model prakiraan PM2.5 untuk 1 sampai 72 jam ke depan di tujuh kota besar
+Indonesia, lengkap dengan interval prediksi terkalibrasi dan penandaan jam
+berbahaya. Seluruh angka berasal dari validasi walk-forward yang tidak mengacak
+urutan waktu.
+
+Hasil utamanya: satu model global yang dilatih pada **selisih** terhadap nilai
+terakhir mengalahkan baseline persistence di ketujuh kota, dengan MAE turun
+23,4% pada horizon 1 jam. Model yang sama juga mengalahkan tujuh model per kota
+terpisah.
+
+Jalan menuju kesimpulan itu tidak lurus. Pada percobaan pertama model justru
+kalah dari persistence, dan penyebabnya bukan penalaan melainkan satu kota
+dengan lonjakan di luar riwayat latihan. Bagian hasil menelusuri kekeliruan itu
+sampai selesai, termasuk satu hipotesis yang terbukti salah.
+
+## Ringkasan temuan
+
+| Pertanyaan | Jawaban | Angka kunci |
+| --- | --- | --- |
+| Apakah model mengalahkan baseline? | Ya, tetapi hanya setelah target dimodelkan sebagai selisih | MAE 5,646 lawan 7,375 pada horizon 1 jam |
+| Satu model global atau tujuh model lokal? | Global menang pada ketiga horizon | 5,646 lawan 5,738 · 15,986 lawan 16,557 · 17,960 lawan 18,553 |
+| Seberapa tepercaya intervalnya? | Cakupan 0,777 terhadap nominal 0,80 | lebar interval bertambah 6% |
+| Bisakah jam berbahaya ditandai? | Ya | PR-AUC 0,981 pada horizon 1 jam |
+
+Hasil lengkapnya tersedia sebagai notebook dan ekspor HTML:
+
+- `docs/01_audit_eda.html` — audit data dan eksplorasi
+- `docs/02_hasil_model.html` — hasil pemodelan
 
 ## Pertanyaan penelitian
 
 Apakah satu model global lintas kota mengalahkan tujuh model terpisah ketika
 memperkirakan PM2.5 beberapa jam ke depan? Dan seberapa jauh horizon prakiraan
 bisa diperpanjang sebelum model tidak lagi lebih baik daripada baseline naif?
+
+Jawabannya ada di bagian hasil: satu model global memang menang, tetapi
+keunggulan itu baru muncul setelah target dimodelkan sebagai selisih. Pada model
+yang memprediksi level, keduanya hampir seri dan sama-sama kalah dari
+persistence.
 
 ## Sumber data
 
@@ -50,8 +81,8 @@ Hasil `uv run python -m airquality.audit` dan pemeriksaan lanjutan:
   3.255,9 µg/m³. Nilai ekstrem terkumpul pada musim kebakaran lahan gambut
   (September–Oktober 2023 dan Juli–November 2026), jadi ini sinyal nyata, bukan
   galat. Konsekuensinya target bersifat sangat berekor berat: metrik berbasis
-  kuadrat akan dikuasai segelintir jam, sehingga transformasi log atau quantile
-  loss perlu dipertimbangkan sejak awal.
+  kuadrat akan dikuasai segelintir jam. Transformasi log memang dicoba kemudian,
+  tetapi gagal, dan sebabnya dijelaskan di bagian hasil.
 - Median PM2.5 per kota: Jakarta 61,7 · Bandung 48,2 · Surabaya 31,7 ·
   Semarang 27,8 · Medan 27,2 · Makassar 15,0 · Palangka Raya 9,4.
 
@@ -59,9 +90,20 @@ Hasil `uv run python -m airquality.audit` dan pemeriksaan lanjutan:
 
 ```bash
 uv sync
-uv run python -m airquality.fetch   # unduh data ke data/raw/
-uv run python -m airquality.audit   # ringkasan kualitas data
+uv run python -m airquality.fetch        # unduh data ke data/raw/
+uv run python -m airquality.audit        # ringkasan kualitas data
+uv run python -m airquality.backtest     # walk-forward, sekitar 3 menit
+uv run python -m airquality.uncertainty  # interval dan klasifikasi, sekitar 1 menit
+uv run python -m airquality.conformal     # kalibrasi cakupan, sekitar 1,5 menit
 uv run pytest
+```
+
+Notebook hasil dibangun ulang dengan:
+
+```bash
+uv run python tools/build_results_notebook.py
+uv run jupyter nbconvert --to notebook --execute --inplace notebooks/02_hasil_model.ipynb
+uv run jupyter nbconvert --to html notebooks/02_hasil_model.ipynb --output-dir docs
 ```
 
 ## Fitur
@@ -83,8 +125,9 @@ tidak berubah sedikit pun (`tests/test_features.py`).
 akan membuang 12,4% baris; tanpa kolom itu sisa baris tak terpakai hanya 0,46%.
 Memasukkannya kembali harus melalui imputasi yang dampaknya diukur.
 
-## Hasil backtest awal
+## Hasil: model level kalah dari baseline
 
+Percobaan pertama memakai model yang memprediksi level PM2.5 secara langsung.
 `uv run python -m airquality.backtest` menjalankan tiga fold expanding window
 pada tiga horizon, membandingkan persistence, naif musiman, satu model global,
 dan tujuh model lokal. MAE pada horizon 1 jam:
@@ -167,8 +210,8 @@ Cakupan model belum mencapai nominal 80%, tetapi jauh lebih stabil antar kota:
 0,709 sampai 0,794, sedangkan interval naif berkisar 0,475 (Jakarta) sampai
 0,890 (Semarang). Artinya interval naif sangat bagus di kota bersih dan gagal di
 kota tercemar, sementara model tidak terlalu bagus di mana pun. Perbaikan yang
-tepat adalah kalibrasi conformal pada data validasi, bukan menambah lebar
-interval secara sembarang.
+tepat adalah kalibrasi pada data validasi, bukan menambah lebar interval secara
+sembarang — dan itu dikerjakan di bagian berikutnya.
 
 Untuk klasifikasi jam berbahaya dengan ambang 35 ug/m3, PR-AUC mencapai 0,981
 pada horizon 1 jam dan 0,810 pada 24 jam. Angka agregat perlu dibaca hati-hati:
@@ -205,6 +248,23 @@ sementara jendela ujinya memuat musim kebakaran, sehingga margin yang dihitung
 terlalu kecil. Asumsi pertukaran yang mendasari conformal memang tidak terpenuhi
 di sana. Karena keunggulan rata-ratanya tipis tetapi mode kegagalannya parah,
 kalibrasi global adalah pilihan yang lebih aman.
+
+## Keterbatasan
+
+- **Sumber datanya reanalisis, bukan sensor.** PM2.5 berasal dari CAMS, sehingga
+  yang diprakirakan sebenarnya keluaran model atmosfer dengan model lain.
+- **Hanya tiga fold dan satu rentang waktu.** Musim kebakaran 2026 hanya muncul
+  pada satu fold, jadi seluruh angka untuk kondisi ekstrem bertumpu pada satu
+  kejadian. Menambah tahun data diperlukan untuk menguji apakah temuan ini
+  bertahan.
+- **Jaminan conformal bersandar pada asumsi pertukaran** yang tidak sepenuhnya
+  dipenuhi data musiman. Cakupan 0,777 adalah hasil pengukuran pada periode ini,
+  bukan jaminan untuk periode lain.
+- **Fitur cuaca memakai nilai pada waktu asal, bukan prakiraan.** Untuk horizon
+  panjang, prakiraan cuaca nyata dapat memperbaiki hasil tetapi juga menambah
+  sumber galat.
+- **Ambang 35 ug/m3 adalah pilihan kebijakan**, bukan kesimpulan statistik.
+  Ambang lain akan mengubah trade-off presisi dan recall.
 
 ## Struktur
 
