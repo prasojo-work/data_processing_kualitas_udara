@@ -64,12 +64,35 @@ uv run python -m airquality.audit   # ringkasan kualitas data
 uv run pytest
 ```
 
+## Fitur
+
+`src/airquality/features.py` membentuk 31 fitur per baris, dihitung per kota
+pada data yang terurut waktu:
+
+- **Lag target** 1, 2, 3, 6, 12, 24, 48, dan 168 jam, plus nilai jam berjalan.
+- **Rolling** rata-rata dan simpangan baku pada jendela 6, 24, dan 168 jam.
+- **Kalender** linear dan siklikal (jam, hari, bulan, akhir pekan, sin/cos).
+- **Cuaca** suhu, kelembapan, presipitasi, angin, dan tekanan permukaan.
+
+Aturan yang dipegang: untuk baris dengan waktu asal `t`, semua fitur hanya
+memakai informasi sampai `t` inklusif, sedangkan target berada di `t + horizon`.
+Aturan ini diuji dengan cara mengubah nilai setelah `t` dan memastikan fitur
+tidak berubah sedikit pun (`tests/test_features.py`).
+
+`boundary_layer_height` dikeluarkan secara bawaan karena celah enam bulannya
+akan membuang 12,4% baris; tanpa kolom itu sisa baris tak terpakai hanya 0,46%.
+Memasukkannya kembali harus melalui imputasi yang dampaknya diukur.
+
 ## Struktur
 
 ```
-src/airquality/config.py   daftar kota, rentang tanggal, variabel
-src/airquality/fetch.py    pengunduh Open-Meteo
-src/airquality/audit.py    ringkasan kelengkapan dan duplikat
-tests/                     uji unit untuk logika pengunduhan
-data/raw/                  hasil unduhan, tidak di-commit
+src/airquality/config.py    daftar kota, rentang tanggal, variabel
+src/airquality/fetch.py     pengunduh Open-Meteo
+src/airquality/audit.py     ringkasan kelengkapan dan duplikat
+src/airquality/panel.py     pemuat panel dan kolom kalender
+src/airquality/features.py  fitur lag, rolling, kalender, cuaca
+tests/                      uji unit, termasuk uji anti-kebocoran data
+notebooks/                  notebook audit dan eksplorasi
+docs/                       hasil ekspor HTML untuk hosting
+data/raw/                   hasil unduhan, tidak di-commit
 ```

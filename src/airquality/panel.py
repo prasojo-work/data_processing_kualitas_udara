@@ -38,6 +38,6 @@ def load_panel(path: Path | None = None) -> pd.DataFrame:
     frame = pd.read_parquet(resolved)
     frame["year"] = frame["time"].dt.year
     frame["month"] = frame["time"].dt.month
-    frame["dayofweek"] = frame["time"].dt.dayofweek
+    frame["dayofweek"] = frame["time"].dt.day_of_week
     frame["hour"] = frame["time"].dt.hour
     return frame
